@@ -1,0 +1,2854 @@
+openapi: 3.1.0
+info:
+  title: Online Store API
+  version: 1.0.0
+  description: 'REST API for an online marketplace with customers, vendors, products, carts, orders, wallet payments,
+    and administrator operations.
+
+
+    All timestamps use ISO 8601 in UTC. Monetary values are decimal strings to avoid floating-point precision problems.
+    The API is versioned under `/api/v1`.
+
+
+    DELETE operations for vendors and products perform a logical (soft) deletion; records and order history are
+    retained. Wallet deposit is a development/test feature only and must be disabled or protected in production
+    until connected to a verified payment provider.
+
+
+    The current data model stores one status on an order. Vendor order-status updates therefore assume each order
+    belongs to one vendor. Supporting orders containing products from multiple vendors requires a separate vendor-order/fulfillment
+    model.The users table needs a deleted_at column (or an equivalent active flag) to support the documented logical
+    deletion of users. Also reconsider the UNIQUE constraint on wallet_transactions.order_id if both payment and
+    refund transactions must reference the same order; enforce one successful payment with a dedicated payment constraint
+    or transaction-type-aware uniqueness instead.'
+  contact:
+    name: Online Store API Team
+servers:
+- url: /api/v1
+  description: API version 1
+tags:
+- name: Authentication
+  description: Registration, login, token lifecycle, and password management.
+- name: Vendors
+  description: Public vendor information and vendor-owned resources.
+- name: Cart
+  description: The authenticated user's active shopping cart.
+- name: Wallet
+  description: Wallet balance, transactions, and test deposits.
+- name: Orders
+  description: Order creation, payment, cancellation, and customer order history.
+- name: Products
+  description: Public product browsing and product details.
+- name: Users
+  description: The authenticated user's profile.
+- name: Admin
+  description: Administrator-only management and platform statistics.
+security:
+- BearerAuth: []
+paths:
+  /auth/register:
+    post:
+      tags:
+      - Authentication
+      summary: Register a customer
+      description: Creates a customer account. Email and username must be unique. The password is stored as a secure
+        hash and is never returned.
+      operationId: registerUser
+      responses:
+        '201':
+          description: Account created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegister'
+  /auth/login:
+    post:
+      tags:
+      - Authentication
+      summary: Log in
+      description: Validates the user's credentials and returns a short-lived access token and a refresh token.
+      operationId: loginUser
+      responses:
+        '200':
+          description: Login successful.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+  /auth/logout:
+    post:
+      tags:
+      - Authentication
+      summary: Log out
+      description: Revokes the submitted refresh token. The client should discard its access token as well.
+      operationId: logoutUser
+      responses:
+        '204':
+          description: Logout successful; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+  /auth/refresh:
+    post:
+      tags:
+      - Authentication
+      summary: Refresh tokens
+      description: Validates and rotates the refresh token, then returns a new token pair. The previous refresh
+        token is invalidated.
+      operationId: refreshTokens
+      responses:
+        '200':
+          description: Tokens refreshed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+  /auth/password:
+    patch:
+      tags:
+      - Authentication
+      summary: Change password
+      description: Changes the authenticated user's password after verifying the current password. Existing refresh
+        sessions should be revoked.
+      operationId: changePassword
+      responses:
+        '204':
+          description: Password changed; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+  /vendors:
+    get:
+      tags:
+      - Vendors
+      summary: List vendors
+      description: Returns active vendors visible to customers. Supports pagination and name search.
+      operationId: listVendors
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      parameters:
+      - &id001
+        name: page
+        in: query
+        required: false
+        description: Page number (starts at 1).
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - &id002
+        name: page_size
+        in: query
+        required: false
+        description: Number of records per page (maximum 100).
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - &id003
+        name: search
+        in: query
+        required: false
+        description: Search vendor name.
+        schema:
+          type: string
+    post:
+      tags:
+      - Vendors
+      summary: Create vendor
+      description: Creates a vendor owned by the authenticated user. A user may own multiple vendors.
+      operationId: createVendor
+      responses:
+        '201':
+          description: Vendor created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorCreate'
+  /vendors/me:
+    get:
+      tags:
+      - Vendors
+      summary: List my vendors
+      description: Returns all vendors owned by the authenticated user, including inactive vendors. Requires vendor-owner
+        access and supports pagination.
+      operationId: listMyVendors
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - *id001
+      - *id002
+  /vendors/{v_id}:
+    get:
+      tags:
+      - Vendors
+      summary: Get vendor
+      description: Returns the public details of an active vendor.
+      operationId: getVendor
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+    patch:
+      tags:
+      - Vendors
+      summary: Update vendor
+      description: Partially updates vendor details or its active state. Setting is_active=false prevents its products
+        from being purchased; product records remain unchanged.
+      operationId: updateVendor
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorUpdate'
+    delete:
+      tags:
+      - Vendors
+      summary: Delete vendor
+      description: 'Performs a soft delete: the vendor is hidden from public listings and cannot sell, but its record
+        and order history are retained. This operation is idempotent.'
+      operationId: softDeleteVendor
+      responses:
+        '204':
+          description: Vendor hidden; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /vendors/{v_id}/products:
+    get:
+      tags:
+      - Vendors
+      summary: List vendor products
+      description: Returns active products belonging to the specified active vendor. Supports pagination.
+      operationId: listVendorProducts
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      - *id001
+      - *id002
+      - *id003
+    post:
+      tags:
+      - Vendors
+      summary: Create vendor product
+      description: Creates a product under the specified vendor. Only the vendor owner may do this. Price must be
+        non-negative and stock cannot be negative.
+      operationId: createVendorProduct
+      responses:
+        '201':
+          description: Product created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductCreate'
+  /vendors/{v_id}/orders:
+    get:
+      tags:
+      - Vendors
+      summary: List vendor orders
+      description: Returns orders associated with this vendor's products. The vendor may only see orders belonging
+        to their own vendor account. Supports pagination.
+      operationId: listVendorOrders
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      - *id001
+      - *id002
+      - *id003
+  /vendors/{v_id}/orders/statistics:
+    get:
+      tags:
+      - Vendors
+      summary: Get vendor order statistics
+      description: Returns order counts, completed/cancelled counts, units sold, and gross revenue for the vendor.
+        Date filters are inclusive.
+      operationId: getVendorStatistics
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorStatistics'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      - name: from
+        in: query
+        required: false
+        description: Start date in YYYY-MM-DD format.
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: false
+        description: End date in YYYY-MM-DD format.
+        schema:
+          type: string
+          format: date
+  /vendors/{v_id}/products/{p_id}:
+    patch:
+      tags:
+      - Vendors
+      summary: Update vendor product
+      description: Partially updates a product's details, price, stock, or active state. Only the owner of the vendor
+        may update it.
+      operationId: updateVendorProduct
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      - name: p_id
+        in: path
+        required: true
+        description: Product identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+    delete:
+      tags:
+      - Vendors
+      summary: Delete vendor product
+      description: 'Performs a soft delete: the product is hidden from public listings and cannot be purchased,
+        while historical order items remain intact. This operation is idempotent.'
+      operationId: softDeleteVendorProduct
+      responses:
+        '204':
+          description: Product hidden; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      - name: p_id
+        in: path
+        required: true
+        description: Product identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /vendors/{v_id}/orders/{o_id}:
+    patch:
+      tags:
+      - Vendors
+      summary: Update vendor order status
+      description: Updates fulfillment status for an order belonging to this vendor. Allowed forward transitions
+        are processing, shipped, and delivered. With the current single-status order model, this operation assumes
+        an order contains products from only one vendor.
+      operationId: updateVendorOrder
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      - name: o_id
+        in: path
+        required: true
+        description: Order identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorOrderUpdate'
+  /cart:
+    get:
+      tags:
+      - Cart
+      summary: Get active cart
+      description: Returns the authenticated user's active cart. If no active cart exists, the service may return
+        an empty cart or create one according to the implementation policy.
+      operationId: getActiveCart
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /cart/items:
+    post:
+      tags:
+      - Cart
+      summary: Add item to cart
+      description: Adds a product to the active cart. If the product is already present, its quantity is increased.
+        Inactive products/vendors and insufficient stock are rejected.
+      operationId: addCartItem
+      responses:
+        '201':
+          description: Cart item added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemCreate'
+    delete:
+      tags:
+      - Cart
+      summary: Clear cart
+      description: Removes all items from the authenticated user's active cart. The cart itself remains active.
+      operationId: clearCart
+      responses:
+        '204':
+          description: Cart cleared; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /cart/items/{item_id}:
+    patch:
+      tags:
+      - Cart
+      summary: Update cart item quantity
+      description: Sets the quantity of an existing cart item. Quantity must be greater than zero and cannot exceed
+        available stock.
+      operationId: updateCartItem
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: item_id
+        in: path
+        required: true
+        description: Cart item identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CartItemUpdate'
+    delete:
+      tags:
+      - Cart
+      summary: Remove cart item
+      description: Removes one item from the authenticated user's active cart.
+      operationId: removeCartItem
+      responses:
+        '204':
+          description: Cart item removed; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: item_id
+        in: path
+        required: true
+        description: Cart item identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /wallet:
+    get:
+      tags:
+      - Wallet
+      summary: Get my wallet
+      description: Returns the authenticated user's wallet and current balance.
+      operationId: getMyWallet
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wallet'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /wallet/transactions:
+    get:
+      tags:
+      - Wallet
+      summary: List wallet transactions
+      description: Returns the authenticated user's wallet transactions, newest first. Supports pagination and optional
+        transaction type filtering.
+      operationId: listWalletTransactions
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - *id001
+      - *id002
+      - name: type
+        in: query
+        required: false
+        description: Filter by transaction type.
+        schema:
+          type: string
+          enum:
+          - deposit
+          - payment
+          - refund
+  /wallet/transactions/{transaction_id}:
+    get:
+      tags:
+      - Wallet
+      summary: Get wallet transaction
+      description: Returns one transaction belonging to the authenticated user's wallet.
+      operationId: getWalletTransaction
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        description: Wallet transaction identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /wallet/deposit:
+    post:
+      tags:
+      - Wallet
+      summary: Create test wallet deposit
+      description: 'Adds a test deposit to the authenticated user''s wallet and records a deposit transaction. DEVELOPMENT
+        ONLY: disable this endpoint in production or replace it with a verified payment-provider callback. Never
+        trust a client-submitted deposit as proof of real payment.'
+      operationId: createTestDeposit
+      responses:
+        '201':
+          description: Test deposit recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletTransaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositRequest'
+  /orders:
+    post:
+      tags:
+      - Orders
+      summary: Create order from cart
+      description: Creates an order using the authenticated user's active cart. The server recalculates prices and
+        totals, validates stock, creates order-item snapshots, and updates inventory atomically. No client-supplied
+        total is accepted.
+      operationId: createOrder
+      responses:
+        '201':
+          description: Order created and awaiting payment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /orders/{order_id}/payment:
+    post:
+      tags:
+      - Orders
+      summary: Pay for order with wallet
+      description: Debits the authenticated user's wallet and marks the order as paid in one database transaction.
+        The order must be awaiting payment. Use row-level locking and a unique business-level payment constraint
+        to prevent duplicate charges.
+      operationId: payOrder
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: order_id
+        in: path
+        required: true
+        description: Order identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /orders/{order_id}/cancellation:
+    post:
+      tags:
+      - Orders
+      summary: Cancel order
+      description: Requests cancellation of an order owned by the authenticated user. Cancellation is allowed only
+        in eligible states. If the order was paid, wallet refund handling must be performed atomically and recorded
+        as a transaction.
+      operationId: cancelOrder
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: order_id
+        in: path
+        required: true
+        description: Order identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCancellation'
+  /orders/me:
+    get:
+      tags:
+      - Orders
+      summary: List my orders
+      description: Returns the authenticated user's orders, newest first. Supports pagination and optional status
+        filtering.
+      operationId: listMyOrders
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - *id001
+      - *id002
+      - name: status
+        in: query
+        required: false
+        description: Filter by order status.
+        schema:
+          type: string
+          enum:
+          - pending_payment
+          - paid
+          - processing
+          - shipped
+          - delivered
+          - cancelled
+          - refunded
+  /orders/me/{o_id}:
+    get:
+      tags:
+      - Orders
+      summary: Get my order
+      description: Returns the details of one order owned by the authenticated user, including historical item names
+        and prices.
+      operationId: getMyOrder
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: o_id
+        in: path
+        required: true
+        description: Order identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /products:
+    get:
+      tags:
+      - Products
+      summary: List products
+      description: Returns active products from active vendors. Supports search, vendor and price filters, sorting,
+        and pagination.
+      operationId: listProducts
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      - name: vendor_id
+        in: query
+        required: false
+        description: Filter products by vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      - name: min_price
+        in: query
+        required: false
+        description: Minimum product price.
+        schema:
+          type: number
+          minimum: 0
+      - name: max_price
+        in: query
+        required: false
+        description: Maximum product price.
+        schema:
+          type: number
+          minimum: 0
+      - name: sort_by
+        in: query
+        required: false
+        description: Field used for sorting.
+        schema:
+          type: string
+          enum:
+          - price
+          - created_at
+          - sales_count
+          - name
+      - name: order
+        in: query
+        required: false
+        description: Sort direction.
+        schema:
+          type: string
+          enum:
+          - asc
+          - desc
+          default: asc
+  /products/{p_id}:
+    get:
+      tags:
+      - Products
+      summary: Get product
+      description: Returns the details of one active product belonging to an active vendor.
+      operationId: getProduct
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      parameters:
+      - name: p_id
+        in: path
+        required: true
+        description: Product identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /users/me:
+    get:
+      tags:
+      - Users
+      summary: Get my profile
+      description: Returns the authenticated user's public profile. Password hashes and authentication secrets are
+        never exposed.
+      operationId: getMyProfile
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+    patch:
+      tags:
+      - Users
+      summary: Update my profile
+      description: Partially updates the authenticated user's username, email, or phone number. Email and username
+        must remain unique.
+      operationId: updateMyProfile
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+  /admin/users:
+    get:
+      tags:
+      - Admin
+      summary: List users
+      description: Administrator-only paginated user list. May include accounts that are inactive or soft-deleted,
+        depending on the admin filter policy.
+      operationId: adminListUsers
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters: &id004
+      - *id001
+      - *id002
+  /admin/users/{u_id}:
+    get:
+      tags:
+      - Admin
+      summary: Get user
+      description: Administrator-only lookup of a user's profile.
+      operationId: adminGetUser
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: u_id
+        in: path
+        required: true
+        description: User identifier.
+        schema:
+          type: integer
+          minimum: 1
+    patch:
+      tags:
+      - Admin
+      summary: Update user
+      description: Administrator-only partial update of a user's basic profile fields. Do not allow this endpoint
+        to set or retrieve password hashes.
+      operationId: adminUpdateUser
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: u_id
+        in: path
+        required: true
+        description: User identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserAdminUpdate'
+    delete:
+      tags:
+      - Admin
+      summary: Delete user
+      description: Administrator-only logical deletion/deactivation. Preserve financial and order records; permanent
+        erasure should be a separate audited process subject to retention rules.
+      operationId: adminDeleteUser
+      responses:
+        '204':
+          description: User deactivated; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: u_id
+        in: path
+        required: true
+        description: User identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /admin/vendors:
+    get:
+      tags:
+      - Admin
+      summary: List vendors
+      description: Administrator-only paginated list of all vendors, including inactive vendors.
+      operationId: adminListVendors
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters: *id004
+  /admin/vendors/{v_id}:
+    get:
+      tags:
+      - Admin
+      summary: Get vendor
+      description: Administrator-only vendor details, including inactive vendors.
+      operationId: adminGetVendor
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+    patch:
+      tags:
+      - Admin
+      summary: Update vendor
+      description: Administrator-only partial update of vendor details or active state.
+      operationId: adminUpdateVendor
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorUpdate'
+    delete:
+      tags:
+      - Admin
+      summary: Delete vendor
+      description: Administrator-only soft delete. The vendor is hidden and disabled while order history and related
+        records are retained. Permanent deletion is not exposed by this API.
+      operationId: adminDeleteVendor
+      responses:
+        '204':
+          description: Vendor deactivated; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: v_id
+        in: path
+        required: true
+        description: Vendor identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /admin/products:
+    get:
+      tags:
+      - Admin
+      summary: List products
+      description: Administrator-only paginated list of all products, including inactive products.
+      operationId: adminListProducts
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters: *id004
+  /admin/products/{p_id}:
+    get:
+      tags:
+      - Admin
+      summary: Get product
+      description: Administrator-only details of a product, including inactive products.
+      operationId: adminGetProduct
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: p_id
+        in: path
+        required: true
+        description: Product identifier.
+        schema:
+          type: integer
+          minimum: 1
+    patch:
+      tags:
+      - Admin
+      summary: Update product
+      description: Administrator-only partial update of product details, price, stock, or active state.
+      operationId: adminUpdateProduct
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: p_id
+        in: path
+        required: true
+        description: Product identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+    delete:
+      tags:
+      - Admin
+      summary: Delete product
+      description: Administrator-only soft delete. The product is hidden and unavailable for purchase while historical
+        order-item snapshots are retained. Permanent deletion is not exposed by this API.
+      operationId: adminDeleteProduct
+      responses:
+        '204':
+          description: Product deactivated; no response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: p_id
+        in: path
+        required: true
+        description: Product identifier.
+        schema:
+          type: integer
+          minimum: 1
+  /admin/orders:
+    get:
+      tags:
+      - Admin
+      summary: List orders
+      description: Administrator-only paginated list of all platform orders. Supports optional status filtering.
+      operationId: adminListOrders
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - *id001
+      - *id002
+      - name: status
+        in: query
+        required: false
+        description: Filter by order status.
+        schema:
+          type: string
+          enum:
+          - pending_payment
+          - paid
+          - processing
+          - shipped
+          - delivered
+          - cancelled
+          - refunded
+  /admin/orders/{o_id}:
+    get:
+      tags:
+      - Admin
+      summary: Get order
+      description: Administrator-only details of an order and its historical item snapshots.
+      operationId: adminGetOrder
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: o_id
+        in: path
+        required: true
+        description: Order identifier.
+        schema:
+          type: integer
+          minimum: 1
+    patch:
+      tags:
+      - Admin
+      summary: Update order
+      description: Administrator-only correction of an order status. Enforce valid state transitions and keep wallet
+        transactions consistent when changing payment or refund states.
+      operationId: adminUpdateOrder
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      parameters:
+      - name: o_id
+        in: path
+        required: true
+        description: Order identifier.
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminOrderUpdate'
+  /admin/statistics:
+    get:
+      tags:
+      - Admin
+      summary: Get platform statistics
+      description: Administrator-only aggregate metrics for users, vendors, products, orders, and gross revenue.
+      operationId: adminGetStatistics
+      responses:
+        '200':
+          description: Successful response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminStatistics'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Use the access token returned by `/auth/login` or `/auth/refresh`.
+  schemas:
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+          example: The requested resource was not found.
+        code:
+          type: string
+          example: NOT_FOUND
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      additionalProperties: false
+      required:
+      - detail
+    ValidationError:
+      type: object
+      properties:
+        detail:
+          type: string
+          example: Request validation failed.
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      additionalProperties: false
+      required:
+      - detail
+      - errors
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Operation completed successfully.
+      additionalProperties: false
+      required:
+      - message
+    UserRegister:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: mohammad
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          example: StrongPass123!
+        phone:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          example: '+989121234567'
+      additionalProperties: false
+      required:
+      - username
+      - email
+      - password
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          example: StrongPass123!
+      additionalProperties: false
+      required:
+      - email
+      - password
+    RefreshTokenRequest:
+      type: object
+      properties:
+        refresh_token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.refresh
+      additionalProperties: false
+      required:
+      - refresh_token
+    PasswordChangeRequest:
+      type: object
+      properties:
+        current_password:
+          type: string
+          format: password
+        new_password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+      additionalProperties: false
+      required:
+      - current_password
+      - new_password
+    TokenPair:
+      type: object
+      properties:
+        access_token:
+          type: string
+          example: access.jwt.token
+        refresh_token:
+          type: string
+          example: refresh.jwt.token
+        token_type:
+          type: string
+          enum:
+          - bearer
+          example: bearer
+        expires_in:
+          type: integer
+          example: 900
+      additionalProperties: false
+      required:
+      - access_token
+      - refresh_token
+      - token_type
+      - expires_in
+    UserPublic:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 12
+        username:
+          type: string
+          example: mohammad
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        phone:
+          type:
+          - string
+          - 'null'
+          example: '+989121234567'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+      required:
+      - id
+      - username
+      - email
+      - created_at
+    UserUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        phone:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+      additionalProperties: false
+    UserAdminUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 100
+        email:
+          type: string
+          format: email
+        phone:
+          type:
+          - string
+          - 'null'
+      additionalProperties: false
+    VendorCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: Tech Store
+        description:
+          type:
+          - string
+          - 'null'
+          example: Electronics and accessories.
+      additionalProperties: false
+      required:
+      - name
+    VendorUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type:
+          - string
+          - 'null'
+        is_active:
+          type: boolean
+          description: Controls whether the vendor can sell and its products can be purchased.
+      additionalProperties: false
+    Vendor:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 7
+        owner_id:
+          type: integer
+          example: 12
+        name:
+          type: string
+          example: Tech Store
+        is_active:
+          type: boolean
+          example: true
+        orders_count:
+          type: integer
+          minimum: 0
+          example: 34
+        description:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+      required:
+      - id
+      - owner_id
+      - name
+      - is_active
+      - orders_count
+      - created_at
+    ProductCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Mechanical Keyboard
+        description:
+          type:
+          - string
+          - 'null'
+        price:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        stock:
+          type: integer
+          minimum: 0
+          example: 15
+        is_active:
+          type: boolean
+          default: true
+      additionalProperties: false
+      required:
+      - name
+      - price
+    ProductUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type:
+          - string
+          - 'null'
+        price:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        stock:
+          type: integer
+          minimum: 0
+        is_active:
+          type: boolean
+      additionalProperties: false
+    Product:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 101
+        shop_id:
+          type: integer
+          example: 7
+        name:
+          type: string
+          example: Mechanical Keyboard
+        is_active:
+          type: boolean
+          example: true
+        description:
+          type:
+          - string
+          - 'null'
+        price:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        stock:
+          type: integer
+          minimum: 0
+          example: 15
+        sales_count:
+          type: integer
+          minimum: 0
+          example: 8
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+      required:
+      - id
+      - shop_id
+      - name
+      - is_active
+      - price
+      - stock
+      - sales_count
+      - created_at
+    CartItemCreate:
+      type: object
+      properties:
+        product_id:
+          type: integer
+          minimum: 1
+          example: 101
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+      additionalProperties: false
+      required:
+      - product_id
+      - quantity
+    CartItemUpdate:
+      type: object
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+          example: 3
+      additionalProperties: false
+      required:
+      - quantity
+    CartItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 55
+        product_id:
+          type: integer
+          example: 101
+        product_name:
+          type: string
+          example: Mechanical Keyboard
+        unit_price:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        subtotal:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+      additionalProperties: false
+      required:
+      - id
+      - product_id
+      - product_name
+      - unit_price
+      - quantity
+      - subtotal
+    Cart:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 22
+        user_id:
+          type: integer
+          example: 12
+        status:
+          type: string
+          enum:
+          - active
+          - checked_out
+          - abandoned
+          example: active
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        total_amount:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+      required:
+      - id
+      - user_id
+      - status
+      - items
+      - total_amount
+      - created_at
+    OrderItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        product_id:
+          type: integer
+          example: 101
+        product_name:
+          type: string
+          example: Mechanical Keyboard
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        unit_price:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        subtotal:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+      additionalProperties: false
+      required:
+      - id
+      - product_id
+      - product_name
+      - quantity
+      - unit_price
+      - subtotal
+    Order:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 9001
+        user_id:
+          type: integer
+          example: 12
+        total_amount:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        status:
+          type: string
+          enum:
+          - pending_payment
+          - paid
+          - processing
+          - shipped
+          - delivered
+          - cancelled
+          - refunded
+          example: pending_payment
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+      required:
+      - id
+      - user_id
+      - total_amount
+      - status
+      - items
+      - created_at
+    VendorOrderUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - processing
+          - shipped
+          - delivered
+          example: shipped
+      additionalProperties: false
+      required:
+      - status
+      description: Vendor may only move an eligible order forward through the fulfillment lifecycle.
+    AdminOrderUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - pending_payment
+          - paid
+          - processing
+          - shipped
+          - delivered
+          - cancelled
+          - refunded
+          example: cancelled
+      additionalProperties: false
+      required:
+      - status
+      description: Administrator-only status correction. Payment and refund state changes must also update wallet
+        transactions consistently.
+    OrderCancellation:
+      type: object
+      properties:
+        reason:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+          example: Customer changed their mind.
+      additionalProperties: false
+    Wallet:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 18
+        user_id:
+          type: integer
+          example: 12
+        balance:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      additionalProperties: false
+      required:
+      - id
+      - user_id
+      - balance
+      - created_at
+    DepositRequest:
+      type: object
+      properties:
+        amount:
+          type: string
+          pattern: ^[1-9]\d{0,9}(\.\d{1,2})?$
+          example: '250000.00'
+        description:
+          type:
+          - string
+          - 'null'
+          maxLength: 250
+      additionalProperties: false
+      required:
+      - amount
+      description: Development-only test deposit. This request must not be treated as verified real-world payment.
+    WalletTransaction:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 300
+        wallet_id:
+          type: integer
+          example: 18
+        order_id:
+          type:
+          - integer
+          - 'null'
+          example: 9001
+        amount:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        type:
+          type: string
+          enum:
+          - deposit
+          - payment
+          - refund
+          example: deposit
+        description:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - id
+      - wallet_id
+      - amount
+      - type
+      - created_at
+    PaymentResult:
+      type: object
+      properties:
+        order:
+          $ref: '#/components/schemas/Order'
+        transaction:
+          $ref: '#/components/schemas/WalletTransaction'
+        message:
+          type: string
+          example: Order paid successfully.
+      additionalProperties: false
+      required:
+      - order
+      - transaction
+      - message
+    VendorStatistics:
+      type: object
+      properties:
+        vendor_id:
+          type: integer
+          example: 7
+        orders_count:
+          type: integer
+          minimum: 0
+          example: 34
+        completed_orders_count:
+          type: integer
+          minimum: 0
+          example: 25
+        cancelled_orders_count:
+          type: integer
+          minimum: 0
+          example: 2
+        products_sold:
+          type: integer
+          minimum: 0
+          example: 80
+        gross_revenue:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+        from:
+          type:
+          - string
+          - 'null'
+          format: date
+        to:
+          type:
+          - string
+          - 'null'
+          format: date
+      additionalProperties: false
+      required:
+      - vendor_id
+      - orders_count
+      - completed_orders_count
+      - cancelled_orders_count
+      - products_sold
+      - gross_revenue
+    AdminStatistics:
+      type: object
+      properties:
+        users_count:
+          type: integer
+          minimum: 0
+          example: 1200
+        vendors_count:
+          type: integer
+          minimum: 0
+          example: 75
+        active_vendors_count:
+          type: integer
+          minimum: 0
+          example: 60
+        products_count:
+          type: integer
+          minimum: 0
+          example: 4300
+        orders_count:
+          type: integer
+          minimum: 0
+          example: 5600
+        paid_orders_count:
+          type: integer
+          minimum: 0
+          example: 4900
+        gross_revenue:
+          type: string
+          pattern: ^\d{1,10}(\.\d{1,2})?$
+          example: '125000.00'
+          description: Non-negative decimal amount represented as a string.
+      additionalProperties: false
+      required:
+      - users_count
+      - vendors_count
+      - active_vendors_count
+      - products_count
+      - orders_count
+      - paid_orders_count
+      - gross_revenue
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 145
+        pages:
+          type: integer
+          minimum: 0
+          example: 8
+      additionalProperties: false
+      required:
+      - page
+      - page_size
+      - total
+      - pages
+    VendorList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Vendor'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      additionalProperties: false
+      required:
+      - items
+      - pagination
+    ProductList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      additionalProperties: false
+      required:
+      - items
+      - pagination
+    OrderList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      additionalProperties: false
+      required:
+      - items
+      - pagination
+    UserList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserPublic'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      additionalProperties: false
+      required:
+      - items
+      - pagination
+    TransactionList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WalletTransaction'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+      additionalProperties: false
+      required:
+      - items
+      - pagination
+  responses:
+    BadRequest:
+      description: The operation cannot be performed because of invalid state or business rules.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            detail: The order cannot be cancelled in its current state.
+            code: INVALID_STATE
+    Unauthorized:
+      description: Authentication is missing, invalid, or expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            detail: Not authenticated
+            code: UNAUTHORIZED
+    Forbidden:
+      description: The authenticated user does not have permission to perform this operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            detail: You do not have permission to access this resource.
+            code: FORBIDDEN
+    NotFound:
+      description: The requested resource does not exist or is not visible to the current user.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            detail: Resource not found
+            code: NOT_FOUND
+    Conflict:
+      description: A uniqueness, stock, balance, or state conflict occurred.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            detail: Insufficient stock
+            code: CONFLICT
+    Validation:
+      description: Request body or query parameters failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+          example:
+            detail: Request validation failed
+            errors:
+            - field: quantity
+              message: Input should be greater than 0
+    TooManyRequests:
+      description: Too many requests. Retry after the indicated interval.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds until retry is allowed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            detail: Too many login attempts. Try again later.
+            code: RATE_LIMITED
