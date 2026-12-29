@@ -1,6 +1,7 @@
 from datetime import timedelta
 from typing import Annotated
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from redis.asyncio import Redis
 from sqlalchemy import func, or_, select
@@ -8,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from src.api.dependencies import get_db
+from src.api.dependencies import get_current_user, get_db
 from src.connections.redis import get_redis
 from src.models.user import User
 from src.schemas.auth import (
@@ -18,7 +19,7 @@ from src.schemas.auth import (
     UserPublic,
     UserRegister,
 )
-from src.security import DUMMY_HASH, password_hash
+from src.security import DUMMY_HASH, decode_token, password_hash
 from src.services.tokens import (
     consume_refresh_token,
     issue_tokens,
@@ -28,6 +29,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 Db = Annotated[AsyncSession, Depends(get_db)]
 RedisClient = Annotated[Redis, Depends(get_redis)]
+CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 @router.post(
@@ -95,3 +97,17 @@ async def refresh(data: RefreshTokenRequest, db: Db, redis: RedisClient) -> Toke
     if user_id is None or await db.get(User, user_id) is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid refresh token.")
     return await issue_tokens(redis, user_id)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    data: RefreshTokenRequest, user: CurrentUser, redis: RedisClient
+) -> None:
+    invalid = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid refresh token.")
+    try:
+        payload = decode_token(data.refresh_token, "refresh")
+    except jwt.InvalidTokenError as exc:
+        raise invalid from exc
+    if int(payload["sub"]) != user.id:
+        raise invalid
+    await consume_refresh_token(redis, data.refresh_token)
