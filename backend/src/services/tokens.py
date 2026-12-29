@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+import jwt
 from redis.asyncio import Redis
 
 from src.config import settings
@@ -27,3 +28,18 @@ async def issue_tokens(redis: Redis, user_id: int) -> TokenPair:
         refresh_token=refresh_token,
         expires_in=int(access_lifetime.total_seconds()),
     )
+
+
+async def consume_refresh_token(redis: Redis, token: str) -> int | None:
+    """Invalidate a refresh token and return its user id, or None if it is not usable."""
+    try:
+        payload = decode_token(token, "refresh")
+    except jwt.InvalidTokenError:
+        return None
+    user_id = int(payload["sub"])
+    # DEL is atomic, so a token can be used only once
+    if not await redis.delete(_refresh_key(payload["jti"])):
+        return None
+    if payload.get("ver") != int(await redis.get(_version_key(user_id)) or 0):
+        return None
+    return user_id

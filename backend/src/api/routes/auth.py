@@ -13,12 +13,14 @@ from src.connections.redis import get_redis
 from src.models.user import User
 from src.schemas.auth import (
     LoginRequest,
+    RefreshTokenRequest,
     TokenPair,
     UserPublic,
     UserRegister,
 )
 from src.security import DUMMY_HASH, password_hash
 from src.services.tokens import (
+    consume_refresh_token,
     issue_tokens,
 )
 
@@ -85,3 +87,11 @@ async def login(
         )
     await redis.delete(attempts_key)
     return await issue_tokens(redis, user.id)
+
+
+@router.post("/refresh", response_model=TokenPair)
+async def refresh(data: RefreshTokenRequest, db: Db, redis: RedisClient) -> TokenPair:
+    user_id = await consume_refresh_token(redis, data.refresh_token)
+    if user_id is None or await db.get(User, user_id) is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid refresh token.")
+    return await issue_tokens(redis, user_id)
