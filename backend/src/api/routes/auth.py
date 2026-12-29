@@ -14,6 +14,7 @@ from src.connections.redis import get_redis
 from src.models.user import User
 from src.schemas.auth import (
     LoginRequest,
+    PasswordChangeRequest,
     RefreshTokenRequest,
     TokenPair,
     UserPublic,
@@ -23,6 +24,7 @@ from src.security import DUMMY_HASH, decode_token, password_hash
 from src.services.tokens import (
     consume_refresh_token,
     issue_tokens,
+    revoke_all_refresh_tokens,
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -111,3 +113,20 @@ async def logout(
     if int(payload["sub"]) != user.id:
         raise invalid
     await consume_refresh_token(redis, data.refresh_token)
+
+
+@router.patch("/password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(
+    data: PasswordChangeRequest, user: CurrentUser, db: Db, redis: RedisClient
+) -> None:
+    valid = await run_in_threadpool(
+        password_hash.verify, data.current_password, user.password_hash
+    )
+    if not valid:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Current password is incorrect."
+        )
+    user.password_hash = await run_in_threadpool(password_hash.hash, data.new_password)
+    # revoke first: if Redis is down, the password stays unchanged
+    await revoke_all_refresh_tokens(redis, user.id)
+    await db.commit()

@@ -43,3 +43,7 @@ async def consume_refresh_token(redis: Redis, token: str) -> int | None:
     if payload.get("ver") != int(await redis.get(_version_key(user_id)) or 0):
         return None
     return user_id
+
+
+async def revoke_all_refresh_tokens(redis: Redis, user_id: int) -> None:
+    await redis.incr(_version_key(user_id))
