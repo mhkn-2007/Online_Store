@@ -1,12 +1,17 @@
-from datetime import datetime
-
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, func, text, true
-from sqlalchemy.orm import Mapped, mapped_column
+from typing import TYPE_CHECKING
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text, text, true
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.connections.postgresql import Base
+from src.models.mixins import TimestampMixin
+
+if TYPE_CHECKING:
+    from src.models.product import Product
+    from src.models.shop_order import ShopOrder
+    from src.models.user import User
 
 
-class Shop(Base):
+class Shop(TimestampMixin, Base):
     __tablename__ = "shops"
     __table_args__ = (
         CheckConstraint("orders_count >= 0", name="ck_shops_orders_count"),
@@ -18,7 +23,7 @@ class Shop(Base):
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
     orders_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     description: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime | None] = mapped_column(DateTime, server_default=func.now())
-    updated_at: Mapped[datetime | None] = mapped_column(
-        DateTime, server_default=func.now(), onupdate=func.now()
-    )
+
+    owner: Mapped["User"] = relationship(back_populates="shop", lazy="raise_on_sql")
+    products: Mapped[list["Product"]] = relationship(back_populates="shop", lazy="raise_on_sql")
+    shop_orders: Mapped[list["ShopOrder"]] = relationship(back_populates="shop", lazy="raise_on_sql")
