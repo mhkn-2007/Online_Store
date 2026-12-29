@@ -1,6 +1,7 @@
+from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from redis.asyncio import Redis
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -11,10 +12,15 @@ from src.api.dependencies import get_db
 from src.connections.redis import get_redis
 from src.models.user import User
 from src.schemas.auth import (
+    LoginRequest,
+    TokenPair,
     UserPublic,
     UserRegister,
 )
-from src.security import password_hash
+from src.security import DUMMY_HASH, password_hash
+from src.services.tokens import (
+    issue_tokens,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -50,3 +56,32 @@ async def register(data: UserRegister, db: Db) -> User:
         raise conflict from exc
     await db.refresh(user)
     return user
+
+
+MAX_LOGIN_ATTEMPTS = 5
+LOGIN_WINDOW = timedelta(minutes=15)
+
+
+@router.post("/login", response_model=TokenPair)
+async def login(
+    data: LoginRequest, request: Request, db: Db, redis: RedisClient
+) -> TokenPair:
+    email = data.email.lower()
+    client = request.client.host if request.client else "unknown"
+    attempts_key = f"auth:attempts:{client}:{email}"
+    await redis.set(attempts_key, 0, ex=LOGIN_WINDOW, nx=True)
+    if await redis.incr(attempts_key) > MAX_LOGIN_ATTEMPTS:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many login attempts. Try again later.",
+        )
+    user = await db.scalar(select(User).where(func.lower(User.email) == email))
+    valid = await run_in_threadpool(
+        password_hash.verify, data.password, user.password_hash if user else DUMMY_HASH
+    )
+    if user is None or not valid:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Incorrect email or password."
+        )
+    await redis.delete(attempts_key)
+    return await issue_tokens(redis, user.id)
