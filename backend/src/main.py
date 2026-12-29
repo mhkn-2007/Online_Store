@@ -3,7 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 import src.models  # noqa: F401  (registers all ORM mappers)
-from src.api.routes import auth
+from src.api.endpoints.v1 import auth
 from src.config import settings
 
 app = FastAPI(title=settings.PROJECT_NAME)
