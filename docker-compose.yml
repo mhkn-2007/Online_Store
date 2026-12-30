@@ -28,18 +28,42 @@ services:
       timeout: 3s
       retries: 20
 
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.55
+    command: ["mini", "-dir=/data"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-onlinestore}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-onlinestore-dev-secret}
+      S3_BUCKET: online-store
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - seaweedfs_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   backend:
     build: ./backend
     env_file: ./backend/.env
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/online_store
       REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:8333
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-onlinestore}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-onlinestore-dev-secret}
+      S3_BUCKET: online-store
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8800}:8000"
     depends_on:
       db:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      seaweedfs:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/docs')"]
@@ -50,3 +74,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  seaweedfs_data:
