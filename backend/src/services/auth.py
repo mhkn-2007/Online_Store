@@ -53,7 +53,7 @@ class AuthService:
             email=email,
             password_hash=await run_in_threadpool(password_hash.hash, data.password),
             phone=data.phone,
-            avatar_url="",
+            avatar_key=None,
         )
         try:
             return await self.users.create(user)

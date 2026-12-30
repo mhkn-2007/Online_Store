@@ -23,7 +23,7 @@ class User(TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(20))
-    avatar_url: Mapped[str] = mapped_column(String(500))
+    avatar_key: Mapped[str | None] = mapped_column(String(500))
 
     shop: Mapped["Shop | None"] = relationship(back_populates="owner", lazy="raise_on_sql")
     wallet: Mapped["Wallet | None"] = relationship(back_populates="user", lazy="raise_on_sql")
