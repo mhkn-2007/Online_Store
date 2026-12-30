@@ -8,15 +8,14 @@ LOGIN = {"email": USER["email"], "password": USER["password"]}
 @pytest.fixture
 def tokens(client):
     client.post(f"{BASE}/register", json=USER)
-    return client.post(f"{BASE}/login", json=LOGIN).json()
+    client.post(f"{BASE}/login", json=LOGIN)
+    return dict(client.cookies)
 
 
-def auth(tokens):
-    return {"Authorization": f"Bearer {tokens['access_token']}"}
-
-
-def refresh_body(tokens):
-    return {"refresh_token": tokens["refresh_token"]}
+def use_refresh(client, tokens):
+    client.cookies.clear()
+    client.cookies.set("refresh_token", tokens["refresh_token"])
+    return client.post(f"{BASE}/refresh")
 
 
 def test_register(client):
@@ -36,8 +35,13 @@ def test_register_invalid_body(client):
     assert response.status_code == 422
 
 
-def test_login(tokens):
-    assert tokens["token_type"] == "bearer"
+def test_login_sets_http_only_cookies(client):
+    client.post(f"{BASE}/register", json=USER)
+    response = client.post(f"{BASE}/login", json=LOGIN)
+    assert response.status_code == 204
+    cookies = response.headers.get_list("set-cookie")
+    assert len(cookies) == 2
+    assert all("HttpOnly" in c and "Secure" in c for c in cookies)
 
 
 def test_login_wrong_password_then_rate_limit(client):
@@ -49,33 +53,30 @@ def test_login_wrong_password_then_rate_limit(client):
 
 
 def test_refresh_token_is_single_use(client, tokens):
-    body = refresh_body(tokens)
-    assert client.post(f"{BASE}/refresh", json=body).status_code == 200
-    assert client.post(f"{BASE}/refresh", json=body).status_code == 401
+    assert use_refresh(client, tokens).status_code == 204
+    assert use_refresh(client, tokens).status_code == 401
 
 
 def test_logout(client, tokens):
-    body = refresh_body(tokens)
-    response = client.post(f"{BASE}/logout", json=body, headers=auth(tokens))
-    assert response.status_code == 204
-    assert client.post(f"{BASE}/refresh", json=body).status_code == 401
+    assert client.post(f"{BASE}/logout").status_code == 204
+    assert not client.cookies
+    assert use_refresh(client, tokens).status_code == 401
 
 
-def test_logout_requires_auth(client, tokens):
-    response = client.post(f"{BASE}/logout", json=refresh_body(tokens))
-    assert response.status_code == 401
+def test_logout_requires_auth(client):
+    assert client.post(f"{BASE}/logout").status_code == 401
 
 
 def test_change_password(client, tokens):
     body = {"current_password": USER["password"], "new_password": "new-password123"}
-    response = client.patch(f"{BASE}/password", json=body, headers=auth(tokens))
+    response = client.patch(f"{BASE}/password", json=body)
     assert response.status_code == 204
-    assert client.post(f"{BASE}/refresh", json=refresh_body(tokens)).status_code == 401
+    assert use_refresh(client, tokens).status_code == 401
     new_login = {**LOGIN, "password": "new-password123"}
-    assert client.post(f"{BASE}/login", json=new_login).status_code == 200
+    assert client.post(f"{BASE}/login", json=new_login).status_code == 204
 
 
 def test_change_password_wrong_current(client, tokens):
     body = {"current_password": "nope", "new_password": "new-password123"}
-    response = client.patch(f"{BASE}/password", json=body, headers=auth(tokens))
+    response = client.patch(f"{BASE}/password", json=body)
     assert response.status_code == 400

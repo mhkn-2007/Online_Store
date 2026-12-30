@@ -37,12 +37,6 @@ class TokenPair(BaseModel):
     expires_in: int
 
 
-class RefreshTokenRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    refresh_token: str
-
-
 class PasswordChangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

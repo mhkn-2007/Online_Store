@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyCookie
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +13,7 @@ from src.repositories.token import TokenRepository
 from src.repositories.user import UserRepository
 from src.services.auth import AuthService, InvalidTokenError
 
-bearer = HTTPBearer(auto_error=False, scheme_name="BearerAuth")
+access_cookie = APIKeyCookie(name="access_token", auto_error=False)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession]:
@@ -41,17 +41,16 @@ def get_auth_service(
 
 
 async def get_current_user(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    token: Annotated[str | None, Depends(access_cookie)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
     error = HTTPException(
         status.HTTP_401_UNAUTHORIZED,
         "Not authenticated.",
-        headers={"WWW-Authenticate": "Bearer"},
     )
-    if credentials is None:
+    if token is None:
         raise error
     try:
-        return await service.get_user_from_access_token(credentials.credentials)
+        return await service.get_user_from_access_token(token)
     except InvalidTokenError as exc:
         raise error from exc

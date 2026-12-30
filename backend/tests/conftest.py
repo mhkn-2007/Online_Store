@@ -71,6 +71,6 @@ def client():
     users, tokens = FakeUserRepository(), FakeTokenRepository()
     app.dependency_overrides[get_user_repository] = lambda: users
     app.dependency_overrides[get_token_repository] = lambda: tokens
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="https://testserver") as test_client:
         yield test_client
     app.dependency_overrides.clear()

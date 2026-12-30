@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    # set to false only for plain-HTTP development on a non-localhost host
+    COOKIE_SECURE: bool = True
     S3_ENDPOINT_URL: str = "http://localhost:8333"
     # Address the browser uses; presigned URLs are signed for this host
     S3_PUBLIC_ENDPOINT_URL: str = "http://localhost:8333"
