@@ -12,6 +12,13 @@ class UserRegister(BaseModel):
     phone: str | None = Field(default=None, max_length=20)
 
 
+class VerifyEmailRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    code: str = Field(pattern=r"^\d{6}$")
+
+
 class UserPublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

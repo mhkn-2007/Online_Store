@@ -5,9 +5,18 @@ USER = {"username": "ali", "email": "ali@example.com", "password": "password123"
 LOGIN = {"email": USER["email"], "password": USER["password"]}
 
 
+def register_and_verify(client, user=USER):
+    started = client.post(f"{BASE}/register", json=user)
+    assert started.status_code == 202
+    code = client.app.state.test_email_codes[user["email"]]
+    return client.post(
+        f"{BASE}/verify-email", json={"email": user["email"], "code": code}
+    )
+
+
 @pytest.fixture
 def tokens(client):
-    client.post(f"{BASE}/register", json=USER)
+    register_and_verify(client)
     client.post(f"{BASE}/login", json=LOGIN)
     return dict(client.cookies)
 
@@ -18,15 +27,22 @@ def use_refresh(client, tokens):
     return client.post(f"{BASE}/refresh")
 
 
-def test_register(client):
+def test_register_requires_email_verification(client):
     response = client.post(f"{BASE}/register", json=USER)
+    assert response.status_code == 202
+    assert client.app.state.test_email_codes[USER["email"]]
+    assert client.post(f"{BASE}/login", json=LOGIN).status_code == 401
+
+
+def test_verify_email_creates_user(client):
+    response = register_and_verify(client)
     assert response.status_code == 201
     assert response.json()["email"] == USER["email"]
     assert "password_hash" not in response.json()
 
 
 def test_register_duplicate(client):
-    client.post(f"{BASE}/register", json=USER)
+    assert register_and_verify(client).status_code == 201
     assert client.post(f"{BASE}/register", json=USER).status_code == 409
 
 
@@ -35,8 +51,16 @@ def test_register_invalid_body(client):
     assert response.status_code == 422
 
 
-def test_login_sets_http_only_cookies(client):
+def test_verify_email_rejects_wrong_code(client):
     client.post(f"{BASE}/register", json=USER)
+    response = client.post(
+        f"{BASE}/verify-email", json={"email": USER["email"], "code": "000000"}
+    )
+    assert response.status_code == 400
+
+
+def test_login_sets_http_only_cookies(client):
+    register_and_verify(client)
     response = client.post(f"{BASE}/login", json=LOGIN)
     assert response.status_code == 204
     cookies = response.headers.get_list("set-cookie")
@@ -45,7 +69,7 @@ def test_login_sets_http_only_cookies(client):
 
 
 def test_login_wrong_password_then_rate_limit(client):
-    client.post(f"{BASE}/register", json=USER)
+    register_and_verify(client)
     bad = {**LOGIN, "password": "wrong-password"}
     for _ in range(5):
         assert client.post(f"{BASE}/login", json=bad).status_code == 401

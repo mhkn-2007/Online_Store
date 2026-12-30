@@ -12,6 +12,8 @@ from src.models.user import User
 from src.repositories.token import TokenRepository
 from src.repositories.user import UserRepository
 from src.services.auth import AuthService, InvalidTokenError
+from src.services.email_verification import EmailVerificationService
+from src.services.registration import RegistrationService
 
 access_cookie = APIKeyCookie(name="access_token", auto_error=False)
 
@@ -40,14 +42,25 @@ def get_auth_service(
     return AuthService(users, tokens)
 
 
+def get_email_verification_service(
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> EmailVerificationService:
+    return EmailVerificationService(redis)
+
+
+def get_registration_service(
+    users: Annotated[UserRepository, Depends(get_user_repository)],
+    redis: Annotated[Redis, Depends(get_redis)],
+    verification: Annotated[EmailVerificationService, Depends(get_email_verification_service)],
+) -> RegistrationService:
+    return RegistrationService(users, redis, verification)
+
+
 async def get_current_user(
     token: Annotated[str | None, Depends(access_cookie)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
-    error = HTTPException(
-        status.HTTP_401_UNAUTHORIZED,
-        "Not authenticated.",
-    )
+    error = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated.")
     if token is None:
         raise error
     try:

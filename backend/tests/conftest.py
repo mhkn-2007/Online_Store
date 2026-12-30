@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import UTC, datetime
 
 os.environ["DATABASE_URL"] = "postgresql+asyncpg://test:test@localhost:5432/test"
@@ -10,8 +11,37 @@ os.environ["JWT_ALGORITHM"] = "HS256"
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api.dependencies import get_token_repository, get_user_repository
+from src.api.dependencies import (
+    get_email_verification_service,
+    get_redis,
+    get_token_repository,
+    get_user_repository,
+)
 from src.main import app
+from src.services.email_verification import EmailVerificationService
+
+
+class FakeRedis:
+    def __init__(self):
+        self.data = {}
+
+    async def set(self, key, value, ex=None, nx=False, keepttl=False):
+        if nx and key in self.data:
+            return False
+        self.data[key] = value
+        return True
+
+    async def get(self, key):
+        return self.data.get(key)
+
+    async def exists(self, key):
+        return int(key in self.data)
+
+    async def delete(self, *keys):
+        deleted = 0
+        for key in keys:
+            deleted += int(self.data.pop(key, None) is not None)
+        return deleted
 
 
 class FakeUserRepository:
@@ -68,9 +98,22 @@ class FakeTokenRepository:
 
 @pytest.fixture
 def client():
-    users, tokens = FakeUserRepository(), FakeTokenRepository()
+    users, tokens, redis = FakeUserRepository(), FakeTokenRepository(), FakeRedis()
+    email_codes = {}
+
+    async def fake_sender(recipient, subject, body):
+        email_codes[recipient] = re.search(r"\b(\d{6})\b", body).group(1)
+
     app.dependency_overrides[get_user_repository] = lambda: users
     app.dependency_overrides[get_token_repository] = lambda: tokens
+    app.dependency_overrides[get_redis] = lambda: redis
+    app.dependency_overrides[get_email_verification_service] = lambda: EmailVerificationService(
+        redis, sender=fake_sender
+    )
+    app.state.test_email_codes = email_codes
+
     with TestClient(app, base_url="https://testserver") as test_client:
         yield test_client
+
     app.dependency_overrides.clear()
+    del app.state.test_email_codes
