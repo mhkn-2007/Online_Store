@@ -11,6 +11,13 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    S3_ENDPOINT_URL: str = "http://localhost:8333"
+    # Address the browser uses; presigned URLs are signed for this host
+    S3_PUBLIC_ENDPOINT_URL: str = "http://localhost:8333"
+    S3_ACCESS_KEY: str = ""
+    S3_SECRET_KEY: str = ""
+    S3_BUCKET: str = "online-store"
+    S3_URL_EXPIRE_SECONDS: int = 3600
 
     model_config = SettingsConfigDict(
         env_file=".env",
