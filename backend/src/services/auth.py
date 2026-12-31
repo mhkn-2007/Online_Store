@@ -74,14 +74,17 @@ class AuthService:
             data.password,
             user.password_hash if user else DUMMY_HASH,
         )
-        if user is None or not valid:
+        if user is None or not valid or not user.is_active:
             raise InvalidCredentialsError
         await self.tokens.clear_login_attempts(identifier)
         return await issue_tokens(self.tokens, user.id)
 
     async def refresh(self, refresh_token: str) -> TokenPair:
         user_id = await consume_refresh_token(self.tokens, refresh_token)
-        if user_id is None or await self.users.get_by_id(user_id) is None:
+        if user_id is None:
+            raise InvalidTokenError
+        user = await self.users.get_by_id(user_id)
+        if user is None or not user.is_active:
             raise InvalidTokenError
         return await issue_tokens(self.tokens, user_id)
 
@@ -105,6 +108,6 @@ class AuthService:
         except jwt.InvalidTokenError as exc:
             raise InvalidTokenError from exc
         user = await self.users.get_by_id(int(payload["sub"]))
-        if user is None:
+        if user is None or not user.is_active:
             raise InvalidTokenError
         return user

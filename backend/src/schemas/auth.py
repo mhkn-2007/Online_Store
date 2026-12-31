@@ -26,6 +26,7 @@ class UserPublic(BaseModel):
     username: str
     email: str
     phone: str | None
+    email_verified: bool
     created_at: datetime
     updated_at: datetime | None
 

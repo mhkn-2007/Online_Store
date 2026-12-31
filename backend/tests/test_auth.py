@@ -121,18 +121,28 @@ def test_login_with_username(client):
 
 @pytest.mark.parametrize("phone", ["0912345678", "091234567890", "0912345678a"])
 def test_register_rejects_bad_phone(client, phone):
-    assert client.post(f"{BASE}/register", json={**USER, "phone": phone}).status_code == 422
+    assert (
+        client.post(f"{BASE}/register", json={**USER, "phone": phone}).status_code
+        == 422
+    )
 
 
 def test_register_duplicate_phone(client):
     register_and_verify(client, {**USER, "phone": "09123456789"})
-    other = {**USER, "username": "sara", "email": "sara@example.com", "phone": "09123456789"}
+    other = {
+        **USER,
+        "username": "sara",
+        "email": "sara@example.com",
+        "phone": "09123456789",
+    }
     assert client.post(f"{BASE}/register", json=other).status_code == 409
 
 
 def test_forgot_and_reset_password(client, tokens):
     email = USER["email"]
-    assert client.post(f"{BASE}/forgot-password", json={"email": email}).status_code == 202
+    assert (
+        client.post(f"{BASE}/forgot-password", json={"email": email}).status_code == 202
+    )
     code = client.app.state.test_email_codes[email]
     body = {"email": email, "code": code, "new_password": "new-password123"}
     assert client.post(f"{BASE}/reset-password", json=body).status_code == 204

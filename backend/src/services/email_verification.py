@@ -57,8 +57,12 @@ class EmailVerificationService:
     async def send_code(self, email: str, purpose: str) -> None:
         normalized_email = email.strip().lower()
         code = f"{secrets.randbelow(1_000_000):06d}"
-        payload = json.dumps({"digest": self._digest(normalized_email, purpose, code), "attempts": 0})
-        await self.redis.set(self._key(normalized_email, purpose), payload, ex=self.lifetime)
+        payload = json.dumps(
+            {"digest": self._digest(normalized_email, purpose, code), "attempts": 0}
+        )
+        await self.redis.set(
+            self._key(normalized_email, purpose), payload, ex=self.lifetime
+        )
         try:
             await self.sender(
                 normalized_email,

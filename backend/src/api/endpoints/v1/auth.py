@@ -1,6 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Cookie,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 
 from src.api.cookies import clear_auth_cookies, set_auth_cookies
 from src.api.dependencies import (
@@ -49,20 +58,33 @@ async def register(data: UserRegister, service: Registration) -> dict[str, str]:
     try:
         await service.start(data)
     except DuplicateUserError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email, username or phone already exists.") from exc
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Email, username or phone already exists."
+        ) from exc
     except EmailDeliveryError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Verification email could not be sent.") from exc
-    return {"message": "Verification code sent. Confirm your email to complete registration."}
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Verification email could not be sent."
+        ) from exc
+    return {
+        "message": "Verification code sent. Confirm your email to complete registration."
+    }
 
 
-@router.post("/verify-email", response_model=UserPublic, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/verify-email", response_model=UserPublic, status_code=status.HTTP_201_CREATED
+)
 async def verify_email(data: VerifyEmailRequest, service: Registration) -> User:
     try:
         return await service.confirm(data.email, data.code)
     except (InvalidVerificationCodeError, VerificationAttemptsExceededError) as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid, expired, or exhausted verification code.") from exc
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Invalid, expired, or exhausted verification code.",
+        ) from exc
     except DuplicateUserError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email, username or phone already exists.") from exc
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Email, username or phone already exists."
+        ) from exc
 
 
 @router.post("/login", status_code=status.HTTP_204_NO_CONTENT)
@@ -73,9 +95,14 @@ async def login(
     try:
         tokens = await service.login(data, client)
     except TooManyAttemptsError as exc:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many login attempts. Try again later.") from exc
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many login attempts. Try again later.",
+        ) from exc
     except InvalidCredentialsError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect username, email or password.") from exc
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Incorrect username, email or password."
+        ) from exc
     set_auth_cookies(response, tokens)
 
 
@@ -110,12 +137,13 @@ async def change_password(
     user: CurrentUser,
     service: Service,
 ) -> None:
-    from src.services.auth import WrongPasswordError
 
     try:
         await service.change_password(user, data)
     except WrongPasswordError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect.") from exc
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Current password is incorrect."
+        ) from exc
     clear_auth_cookies(response)
 
 
@@ -126,7 +154,9 @@ async def forgot_password(
     try:
         registered = await service.check_request(data.email)
     except TooManyResetRequestsError as exc:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests. Try again later.") from exc
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests. Try again later."
+        ) from exc
     if registered:
         background.add_task(service.send_code, data.email)
     # same answer either way, so this cannot be used to discover accounts
@@ -140,5 +170,8 @@ async def reset_password(
     try:
         await service.reset(data.email, data.code, data.new_password)
     except (InvalidVerificationCodeError, VerificationAttemptsExceededError) as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid, expired, or exhausted verification code.") from exc
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Invalid, expired, or exhausted verification code.",
+        ) from exc
     clear_auth_cookies(response)

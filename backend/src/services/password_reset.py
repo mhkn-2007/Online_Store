@@ -39,7 +39,8 @@ class PasswordResetService:
         key = f"reset:{email.lower()}"
         if await self.tokens.add_login_attempt(key, REQUEST_WINDOW) > MAX_REQUESTS:
             raise TooManyResetRequestsError
-        return await self.users.get_by_email(email.lower()) is not None
+        user = await self.users.get_by_email(email.lower())
+        return user is not None and user.is_active
 
     async def send_code(self, email: str) -> None:
         try:
@@ -50,7 +51,7 @@ class PasswordResetService:
     async def reset(self, email: str, code: str, new_password: str) -> None:
         await self.verification.verify_code(email, PURPOSE, code)
         user = await self.users.get_by_email(email.lower())
-        if user is None:
+        if user is None or not user.is_active:
             raise InvalidVerificationCodeError
         new_hash = await run_in_threadpool(password_hash.hash, new_password)
         # revoke sessions first: if Redis is down, the password stays unchanged

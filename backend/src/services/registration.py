@@ -8,7 +8,10 @@ from src.models.user import User
 from src.repositories.user import DuplicateUserError, UserRepository
 from src.schemas.auth import UserRegister
 from src.security import password_hash
-from src.services.email_verification import EmailVerificationService, InvalidVerificationCodeError
+from src.services.email_verification import (
+    EmailVerificationService,
+    InvalidVerificationCodeError,
+)
 
 
 class RegistrationService:
@@ -16,7 +19,10 @@ class RegistrationService:
     PURPOSE = "registration"
 
     def __init__(
-        self, users: UserRepository, redis: Redis, verification: EmailVerificationService
+        self,
+        users: UserRepository,
+        redis: Redis,
+        verification: EmailVerificationService,
     ) -> None:
         self.users = users
         self.redis = redis
