@@ -13,6 +13,12 @@ def enum_type(cls: type[StrEnum]) -> Enum:
     )
 
 
+class UserRole(StrEnum):
+    CUSTOMER = "customer"
+    ADMIN = "admin"
+    SELLER = "seller"
+
+
 class CartStatus(StrEnum):
     ACTIVE = "active"
     ORDERED = "ordered"
