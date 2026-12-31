@@ -2,6 +2,8 @@
 
     post /register
 
+ post /verify-email
+
     post /login
 
     post /logout

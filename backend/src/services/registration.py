@@ -28,7 +28,7 @@ class RegistrationService:
 
     async def start(self, data: UserRegister) -> None:
         email = data.email.lower()
-        if await self.users.exists(email, data.username):
+        if await self.users.exists(email, data.username, data.phone):
             raise DuplicateUserError
         if await self.redis.exists(self._pending_key(email)):
             raise DuplicateUserError

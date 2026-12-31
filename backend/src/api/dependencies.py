@@ -13,6 +13,7 @@ from src.repositories.token import TokenRepository
 from src.repositories.user import UserRepository
 from src.services.auth import AuthService, InvalidTokenError
 from src.services.email_verification import EmailVerificationService
+from src.services.password_reset import PasswordResetService
 from src.services.registration import RegistrationService
 
 access_cookie = APIKeyCookie(name="access_token", auto_error=False)
@@ -54,6 +55,14 @@ def get_registration_service(
     verification: Annotated[EmailVerificationService, Depends(get_email_verification_service)],
 ) -> RegistrationService:
     return RegistrationService(users, redis, verification)
+
+
+def get_password_reset_service(
+    users: Annotated[UserRepository, Depends(get_user_repository)],
+    tokens: Annotated[TokenRepository, Depends(get_token_repository)],
+    verification: Annotated[EmailVerificationService, Depends(get_email_verification_service)],
+) -> PasswordResetService:
+    return PasswordResetService(users, tokens, verification)
 
 
 async def get_current_user(

@@ -46,7 +46,7 @@ class AuthService:
 
     async def register(self, data: UserRegister) -> User:
         email = data.email.lower()
-        if await self.users.exists(email, data.username):
+        if await self.users.exists(email, data.username, data.phone):
             raise UserAlreadyExistsError
         user = User(
             username=data.username,
@@ -61,12 +61,14 @@ class AuthService:
             raise UserAlreadyExistsError from exc
 
     async def login(self, data: LoginRequest, client: str) -> TokenPair:
-        email = data.email.lower()
-        identifier = f"{client}:{email}"
+        login = data.identifier.strip()
+        user = await self.users.get_by_email(login.lower()) if "@" in login else None
+        user = user or await self.users.get_by_username(login)
+        # keyed by account, so switching between username and email adds no extra tries
+        identifier = f"{client}:{user.id if user else login.lower()}"
         attempts = await self.tokens.add_login_attempt(identifier, LOGIN_WINDOW)
         if attempts > MAX_LOGIN_ATTEMPTS:
             raise TooManyAttemptsError
-        user = await self.users.get_by_email(email)
         valid = await run_in_threadpool(
             password_hash.verify,
             data.password,
@@ -83,13 +85,7 @@ class AuthService:
             raise InvalidTokenError
         return await issue_tokens(self.tokens, user_id)
 
-    async def logout(self, user: User, refresh_token: str) -> None:
-        try:
-            payload = decode_token(refresh_token, "refresh")
-        except jwt.InvalidTokenError as exc:
-            raise InvalidTokenError from exc
-        if int(payload["sub"]) != user.id:
-            raise InvalidTokenError
+    async def logout(self, refresh_token: str) -> None:
         await consume_refresh_token(self.tokens, refresh_token)
 
     async def change_password(self, user: User, data: PasswordChangeRequest) -> None:

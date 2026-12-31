@@ -50,29 +50,27 @@ paths:
     post:
       tags:
       - Authentication
-      summary: Register a customer
-      description: Creates a customer account. Email and username must be unique. The password is stored as a secure
-        hash and is never returned.
+      summary: Start customer registration
+      description: Validates registration details, stores a pending registration, and sends a six-digit email verification
+        code. The account is not created until the email is verified.
       operationId: registerUser
       responses:
-        '201':
-          description: Account created.
+        '202':
+          description: Verification code sent; registration is pending email verification.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserPublic'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
+                $ref: '#/components/schemas/Message'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '503':
+          description: Verification email could not be sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       security: []
       requestBody:
         required: true
@@ -1900,6 +1898,34 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+  /auth/verify-email:
+    post:
+      tags:
+      - Authentication
+      summary: Verify email and complete registration
+      description: Verifies the six-digit code sent to the email address and creates the customer account after
+        successful verification. Verification codes expire after 10 minutes and allow at most five attempts.
+      operationId: verifyEmail
+      responses:
+        '201':
+          description: Email verified and customer account created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
 components:
   securitySchemes:
     BearerAuth:
@@ -2781,6 +2807,23 @@ components:
       required:
       - items
       - pagination
+    VerifyEmailRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        code:
+          type: string
+          pattern: ^\d{6}$
+          minLength: 6
+          maxLength: 6
+          example: '482193'
+      additionalProperties: false
+      required:
+      - email
+      - code
   responses:
     BadRequest:
       description: The operation cannot be performed because of invalid state or business rules.

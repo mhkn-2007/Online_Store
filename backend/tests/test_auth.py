@@ -2,7 +2,7 @@ import pytest
 
 BASE = "/api/v1/auth"
 USER = {"username": "ali", "email": "ali@example.com", "password": "password123"}
-LOGIN = {"email": USER["email"], "password": USER["password"]}
+LOGIN = {"identifier": USER["email"], "password": USER["password"]}
 
 
 def register_and_verify(client, user=USER):
@@ -87,8 +87,15 @@ def test_logout(client, tokens):
     assert use_refresh(client, tokens).status_code == 401
 
 
-def test_logout_requires_auth(client):
-    assert client.post(f"{BASE}/logout").status_code == 401
+def test_logout_without_access_token(client, tokens):
+    client.cookies.delete("access_token")
+    assert client.post(f"{BASE}/logout").status_code == 204
+    assert not client.cookies
+    assert use_refresh(client, tokens).status_code == 401
+
+
+def test_logout_without_cookies_is_idempotent(client):
+    assert client.post(f"{BASE}/logout").status_code == 204
 
 
 def test_change_password(client, tokens):
@@ -104,3 +111,38 @@ def test_change_password_wrong_current(client, tokens):
     body = {"current_password": "nope", "new_password": "new-password123"}
     response = client.patch(f"{BASE}/password", json=body)
     assert response.status_code == 400
+
+
+def test_login_with_username(client):
+    register_and_verify(client)
+    body = {**LOGIN, "identifier": USER["username"]}
+    assert client.post(f"{BASE}/login", json=body).status_code == 204
+
+
+@pytest.mark.parametrize("phone", ["0912345678", "091234567890", "0912345678a"])
+def test_register_rejects_bad_phone(client, phone):
+    assert client.post(f"{BASE}/register", json={**USER, "phone": phone}).status_code == 422
+
+
+def test_register_duplicate_phone(client):
+    register_and_verify(client, {**USER, "phone": "09123456789"})
+    other = {**USER, "username": "sara", "email": "sara@example.com", "phone": "09123456789"}
+    assert client.post(f"{BASE}/register", json=other).status_code == 409
+
+
+def test_forgot_and_reset_password(client, tokens):
+    email = USER["email"]
+    assert client.post(f"{BASE}/forgot-password", json={"email": email}).status_code == 202
+    code = client.app.state.test_email_codes[email]
+    body = {"email": email, "code": code, "new_password": "new-password123"}
+    assert client.post(f"{BASE}/reset-password", json=body).status_code == 204
+    assert client.post(f"{BASE}/reset-password", json=body).status_code == 400
+    assert use_refresh(client, tokens).status_code == 401
+    new_login = {**LOGIN, "password": "new-password123"}
+    assert client.post(f"{BASE}/login", json=new_login).status_code == 204
+
+
+def test_forgot_password_unknown_email(client):
+    body = {"email": "nobody@example.com"}
+    assert client.post(f"{BASE}/forgot-password", json=body).status_code == 202
+    assert not client.app.state.test_email_codes

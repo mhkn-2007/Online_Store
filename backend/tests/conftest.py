@@ -54,9 +54,15 @@ class FakeUserRepository:
     async def get_by_email(self, email):
         return next((u for u in self.users.values() if u.email == email), None)
 
-    async def exists(self, email, username):
+    async def get_by_username(self, username):
+        return next((u for u in self.users.values() if u.username == username), None)
+
+    async def exists(self, email, username, phone=None):
         return any(
-            u.email == email or u.username == username for u in self.users.values()
+            u.email == email
+            or u.username == username
+            or (phone is not None and u.phone == phone)
+            for u in self.users.values()
         )
 
     async def create(self, user):

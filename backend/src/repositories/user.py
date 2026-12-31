@@ -20,10 +20,14 @@ class UserRepository:
         query = select(User).where(func.lower(User.email) == email.lower())
         return await self.db.scalar(query)
 
-    async def exists(self, email: str, username: str) -> bool:
-        query = select(User.id).where(
-            or_(func.lower(User.email) == email.lower(), User.username == username)
-        )
+    async def get_by_username(self, username: str) -> User | None:
+        return await self.db.scalar(select(User).where(User.username == username))
+
+    async def exists(self, email: str, username: str, phone: str | None = None) -> bool:
+        conditions = [func.lower(User.email) == email.lower(), User.username == username]
+        if phone is not None:
+            conditions.append(User.phone == phone)
+        query = select(User.id).where(or_(*conditions))
         return await self.db.scalar(query.limit(1)) is not None
 
     async def create(self, user: User) -> User:
