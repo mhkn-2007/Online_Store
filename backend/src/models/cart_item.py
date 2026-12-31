@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING
+
 from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -22,5 +23,5 @@ class CartItem(TimestampMixin, Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     quantity: Mapped[int] = mapped_column()
 
-    cart: Mapped["Cart"] = relationship(back_populates="items", lazy="raise_on_sql")
-    product: Mapped["Product"] = relationship(lazy="raise_on_sql")
+    cart: Mapped[Cart] = relationship(back_populates="items", lazy="raise_on_sql")
+    product: Mapped[Product] = relationship(lazy="raise_on_sql")

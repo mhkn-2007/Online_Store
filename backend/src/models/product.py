@@ -1,5 +1,5 @@
-from typing import TYPE_CHECKING
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, Text, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -32,7 +32,16 @@ class Product(TimestampMixin, Base):
     sales_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
 
-    shop: Mapped["Shop"] = relationship(back_populates="products", lazy="raise_on_sql")
-    category: Mapped["Category"] = relationship(back_populates="products", lazy="raise_on_sql")
-    images: Mapped[list["ProductImage"]] = relationship(back_populates="product", cascade="all, delete-orphan", order_by="ProductImage.sort_order", lazy="raise_on_sql")
-    reviews: Mapped[list["Review"]] = relationship(back_populates="product", lazy="raise_on_sql")
+    shop: Mapped[Shop] = relationship(back_populates="products", lazy="raise_on_sql")
+    category: Mapped[Category] = relationship(
+        back_populates="products", lazy="raise_on_sql"
+    )
+    images: Mapped[list[ProductImage]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductImage.sort_order",
+        lazy="raise_on_sql",
+    )
+    reviews: Mapped[list[Review]] = relationship(
+        back_populates="product", lazy="raise_on_sql"
+    )

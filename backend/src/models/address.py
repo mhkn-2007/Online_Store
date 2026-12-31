@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING
+
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -21,4 +22,4 @@ class Address(TimestampMixin, Base):
     full_address: Mapped[str] = mapped_column(String(500))
     postal_code: Mapped[str] = mapped_column(String(20))
 
-    user: Mapped["User"] = relationship(back_populates="addresses", lazy="raise_on_sql")
+    user: Mapped[User] = relationship(back_populates="addresses", lazy="raise_on_sql")

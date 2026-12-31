@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING
+
 from sqlalchemy import CheckConstraint, ForeignKey, String, Text, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,6 +25,10 @@ class Shop(TimestampMixin, Base):
     orders_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     description: Mapped[str | None] = mapped_column(Text)
 
-    owner: Mapped["User"] = relationship(back_populates="shop", lazy="raise_on_sql")
-    products: Mapped[list["Product"]] = relationship(back_populates="shop", lazy="raise_on_sql")
-    shop_orders: Mapped[list["ShopOrder"]] = relationship(back_populates="shop", lazy="raise_on_sql")
+    owner: Mapped[User] = relationship(back_populates="shop", lazy="raise_on_sql")
+    products: Mapped[list[Product]] = relationship(
+        back_populates="shop", lazy="raise_on_sql"
+    )
+    shop_orders: Mapped[list[ShopOrder]] = relationship(
+        back_populates="shop", lazy="raise_on_sql"
+    )

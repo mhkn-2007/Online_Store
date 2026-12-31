@@ -26,13 +26,9 @@ async def create_database() -> None:
         )
 
         if not exists:
-            safe_database_name = (
-                '"' + database_name.replace('"', '""') + '"'
-            )
+            safe_database_name = '"' + database_name.replace('"', '""') + '"'
 
-            await connection.execute(
-                f"CREATE DATABASE {safe_database_name}"
-            )
+            await connection.execute(f"CREATE DATABASE {safe_database_name}")
 
             print(f"Database '{database_name}' created successfully.")
 

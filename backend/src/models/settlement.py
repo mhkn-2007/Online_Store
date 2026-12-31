@@ -1,6 +1,6 @@
-from typing import TYPE_CHECKING
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -18,15 +18,25 @@ class Settlement(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("commission_amount >= 0", name="ck_settlements_commission"),
         CheckConstraint("net_amount >= 0", name="ck_settlements_net"),
-        CheckConstraint("net_amount = gross_amount - commission_amount", name="ck_settlements_calc"),
+        CheckConstraint(
+            "net_amount = gross_amount - commission_amount", name="ck_settlements_calc"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    shop_order_id: Mapped[int] = mapped_column(ForeignKey("shop_orders.id"), unique=True)
+    shop_order_id: Mapped[int] = mapped_column(
+        ForeignKey("shop_orders.id"), unique=True
+    )
     gross_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     commission_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     net_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
-    status: Mapped[SettlementStatus] = mapped_column(enum_type(SettlementStatus), default=SettlementStatus.PENDING, server_default="pending")
+    status: Mapped[SettlementStatus] = mapped_column(
+        enum_type(SettlementStatus),
+        default=SettlementStatus.PENDING,
+        server_default="pending",
+    )
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    shop_order: Mapped["ShopOrder"] = relationship(back_populates="settlement", lazy="raise_on_sql")
+    shop_order: Mapped[ShopOrder] = relationship(
+        back_populates="settlement", lazy="raise_on_sql"
+    )

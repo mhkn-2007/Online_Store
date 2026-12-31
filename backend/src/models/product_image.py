@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING
+
 from sqlalchemy import ForeignKey, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,4 +18,6 @@ class ProductImage(CreatedAtMixin, Base):
     object_key: Mapped[str] = mapped_column(String(500))
     sort_order: Mapped[int] = mapped_column(default=0, server_default=text("0"))
 
-    product: Mapped["Product"] = relationship(back_populates="images", lazy="raise_on_sql")
+    product: Mapped[Product] = relationship(
+        back_populates="images", lazy="raise_on_sql"
+    )

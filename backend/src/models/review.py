@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING
+
 from sqlalchemy import CheckConstraint, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,12 +19,18 @@ class Review(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    order_item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id"), unique=True)
+    order_item_id: Mapped[int] = mapped_column(
+        ForeignKey("order_items.id"), unique=True
+    )
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
     rating: Mapped[int] = mapped_column()
     comment: Mapped[str | None] = mapped_column(Text)
 
-    order_item: Mapped["OrderItem"] = relationship(back_populates="review", lazy="raise_on_sql")
-    user: Mapped["User"] = relationship(back_populates="reviews", lazy="raise_on_sql")
-    product: Mapped["Product"] = relationship(back_populates="reviews", lazy="raise_on_sql")
+    order_item: Mapped[OrderItem] = relationship(
+        back_populates="review", lazy="raise_on_sql"
+    )
+    user: Mapped[User] = relationship(back_populates="reviews", lazy="raise_on_sql")
+    product: Mapped[Product] = relationship(
+        back_populates="reviews", lazy="raise_on_sql"
+    )
