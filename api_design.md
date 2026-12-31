@@ -126,3 +126,13 @@
     patch /orders/{o_id}
 
     get /statistics
+
+
+## User management notes
+
+- `/users/me` returns the authenticated user's profile and directly edits only username and phone. Email changes use the verification endpoints below.
+- `POST /users/me/email-change` sends a one-time code to the proposed new address; the current email remains unchanged until `POST /users/me/email-change/verify` confirms it. Email addresses already used by another account are rejected (409). Admin profile edits cannot bypass this verification flow.
+- `/admin/users` requires the `admin` role (403 otherwise). `GET` accepts `page`, `page_size` (max 100) and `is_active`; deactivated users are listed by default.
+- `DELETE /admin/users/{u_id}` sets `is_active=false` (records are kept). The user can no longer log in, refresh, reset the password or use existing tokens. Admins cannot deactivate themselves (409). There is no reactivation endpoint yet.
+- Email changes are handled by the user-management email-change request and confirmation endpoints. The current address stays in place until the new address is verified.
+- There is no API to grant the admin role. Run once in the database: `UPDATE users SET role = 'admin' WHERE email = '...';`

@@ -1333,8 +1333,8 @@ paths:
       tags:
       - Users
       summary: Update my profile
-      description: Partially updates the authenticated user's username, email, or phone number. Email and username
-        must remain unique.
+      description: Updates the authenticated user's username or phone. Email changes require the separate verification flow.
+
       operationId: updateMyProfile
       responses:
         '200':
@@ -1361,6 +1361,60 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UserUpdate'
+  /users/me/email-change:
+    post:
+      tags:
+        - Users
+      summary: Request email change
+      description: Sends a verification code to the new address. The current email remains unchanged until confirmation.
+      operationId: requestMyEmailChange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailChangeRequest'
+      responses:
+        '202':
+          description: Verification code sent, or the requested email is already current.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '503':
+          description: Verification email could not be sent.
+  /users/me/email-change/verify:
+    post:
+      tags:
+        - Users
+      summary: Confirm email change
+      description: Confirms the pending email change using the code sent to the new address.
+      operationId: confirmMyEmailChange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailChangeConfirm'
+      responses:
+        '200':
+          description: Email address updated and marked verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
   /admin/users:
     get:
       tags:
@@ -1404,7 +1458,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserPublic'
+                $ref: '#/components/schemas/AdminUser'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1438,7 +1492,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserPublic'
+                $ref: '#/components/schemas/AdminUser'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2088,6 +2142,8 @@ components:
           type: string
           format: email
           example: user@example.com
+        email_verified:
+          type: boolean
         phone:
           type:
           - string
@@ -2106,6 +2162,7 @@ components:
       - id
       - username
       - email
+      - email_verified
       - created_at
     UserUpdate:
       type: object
@@ -2114,10 +2171,6 @@ components:
           type: string
           minLength: 3
           maxLength: 100
-        email:
-          type: string
-          format: email
-          maxLength: 255
         phone:
           type:
           - string
@@ -2131,14 +2184,41 @@ components:
           type: string
           minLength: 3
           maxLength: 100
-        email:
-          type: string
-          format: email
         phone:
           type:
           - string
           - 'null'
       additionalProperties: false
+    EmailChangeRequest:
+      type: object
+      properties:
+        new_email:
+          type: string
+          format: email
+          maxLength: 255
+      additionalProperties: false
+      required:
+        - new_email
+    EmailChangeConfirm:
+      type: object
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+      additionalProperties: false
+      required:
+        - code
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/UserPublic'
+        - type: object
+          properties:
+            role:
+              type: string
+              enum: [customer, admin, seller]
+            is_active:
+              type: boolean
+          required: [role, is_active]
     VendorCreate:
       type: object
       properties:
@@ -2787,7 +2867,7 @@ components:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/UserPublic'
+            $ref: '#/components/schemas/AdminUser'
         pagination:
           $ref: '#/components/schemas/Pagination'
       additionalProperties: false
